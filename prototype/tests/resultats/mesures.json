@@ -1,0 +1,19 @@
+{
+  "_date": "2026-12-09 20:04:03",
+  "BNF-02 badge -> ouverture (s)": {
+    "max": 0.087,
+    "moyenne": 0.049,
+    "essais": 10
+  },
+  "BNF-04 reconnexion apres redemarrage du broker (s)": 2.29,
+  "OPC UA automate -> MQTT (s)": {
+    "max": 0.115,
+    "moyenne": 0.081,
+    "essais": 4
+  },
+  "BNF-01 emplacement -> affichage (s)": {
+    "max": 0.097,
+    "moyenne": 0.088,
+    "essais": 20
+  }
+}

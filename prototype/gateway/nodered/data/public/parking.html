@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emplacements libres - Atelier A</title>
+<style>
+  body { margin: 0; font-family: "Segoe UI", Roboto, Arial, sans-serif; background: #1f3864; color: #fff; text-align: center; }
+  main { max-width: 520px; margin: 0 auto; padding: 24px 16px; }
+  h1 { font-size: 1.3rem; margin: 0 0 8px; }
+  .libres { font-size: 5rem; font-weight: 700; line-height: 1; margin: 18px 0 4px; }
+  .complet { color: #ff8a80; }
+  .grille { display: grid; grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)); gap: 10px; margin: 22px 0; }
+  .place { border-radius: 8px; padding: 14px 0; font-weight: 600; }
+  .libre { background: #2e7d32; } .occupe { background: #c62828; }
+  small { opacity: .8; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Atelier A - stock tampon de la cellule</h1>
+  <div class="libres" id="libres">-</div>
+  <div id="texte">emplacements libres</div>
+  <div class="grille" id="places"></div>
+  <small id="connexion">Connexion...</small>
+</main>
+<script>
+// Page publique (BF-13) : aucune donnée personnelle, uniquement l'état des places.
+const libres = document.getElementById('libres');
+const grille = document.getElementById('places');
+const connexion = document.getElementById('connexion');
+
+function afficher(d) {
+  libres.textContent = d.libres;
+  libres.className = 'libres' + (d.libres === 0 ? ' complet' : '');
+  document.getElementById('texte').textContent = d.libres === 0 ? 'stock tampon plein' : 'emplacements libres sur ' + d.total;
+  grille.textContent = '';
+  for (const id of Object.keys(d.places).sort()) {
+    const div = document.createElement('div');
+    div.className = 'place ' + d.places[id];
+    div.textContent = id;
+    grille.appendChild(div);
+  }
+  connexion.textContent = 'Mis à jour : ' + new Date(d.ts).toLocaleTimeString('fr-FR');
+}
+
+function connecter() {
+  const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/parking');
+  ws.onopen = () => { ws.send('etat'); };
+  ws.onmessage = (ev) => { try { afficher(JSON.parse(ev.data)); } catch (e) { /* message ignoré */ } };
+  ws.onclose = () => { connexion.textContent = 'Reconnexion...'; setTimeout(connecter, 3000); };
+}
+connecter();
+</script>
+</body>
+</html>

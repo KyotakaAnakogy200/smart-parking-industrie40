@@ -1,0 +1,23 @@
+# Smart Parking ISGA - ACL du broker Mosquitto (BNF-06, BNF-07)
+# Tout ce qui n'est pas autorise ici est refuse.
+
+# Logique metier de la passerelle (Node-RED)
+user nodered
+topic readwrite usine/#
+
+# Noeud ESP32 des places : publie l'etat des 4 places et son propre statut
+user esp32-places
+topic write usine/atelierA/tampon/+/etat
+topic write usine/atelierA/objet/esp32-places/statut
+
+# Noeud ESP32 de la barriere : publie les badges lus, recoit les ordres et le nombre de places libres
+user esp32-barriere
+topic write usine/atelierA/porte/badge
+topic write usine/atelierA/porte/passage
+topic write usine/atelierA/objet/esp32-barriere/statut
+topic read usine/atelierA/porte/commande
+topic read usine/atelierA/afficheur/emplacements_libres
+
+# Supervision en lecture seule (administrateur, diagnostic)
+user supervision
+topic read usine/#

@@ -1,0 +1,109 @@
+# Smart Parking ISGA - passerelle edge du prototype (lot V3)
+# Raspberry Pi 4/5 ou PC portable. Demarrage : voir ../README.md
+#
+# Ports exposes (et rien d'autre, BNF-05) :
+#   8883/tcp  MQTT sur TLS (ESP32, VLAN IoT)
+#   1880/tcp  Node-RED en HTTPS (API, page publique, administration)
+#   3000/tcp  Grafana en HTTPS (supervision, historique)
+# InfluxDB n'est joignable que depuis le reseau interne des conteneurs.
+
+name: smartparking
+
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: sp-mosquitto
+    restart: unless-stopped
+    ports:
+      - "${BIND_ADDRESS:-0.0.0.0}:8883:8883"
+    entrypoint: ["/bin/sh", "/mosquitto/init/start.sh"]
+    volumes:
+      - ./mosquitto/start.sh:/mosquitto/init/start.sh:ro
+      - ./mosquitto/config:/mosquitto/config-src:ro
+      - ./certs:/mosquitto/certs-src:ro
+      - mosquitto-data:/mosquitto/data
+    # Copies de travail avec les droits exiges par Mosquitto 2.1 (voir mosquitto/start.sh)
+    tmpfs:
+      - /mosquitto/config
+      - /mosquitto/certs
+    networks: [backend]
+
+  influxdb:
+    image: influxdb:2.7
+    container_name: sp-influxdb
+    restart: unless-stopped
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: ${INFLUXDB_ADMIN_USER:?voir .env}
+      DOCKER_INFLUXDB_INIT_PASSWORD: ${INFLUXDB_ADMIN_PASSWORD:?voir .env}
+      DOCKER_INFLUXDB_INIT_ORG: smartparking
+      DOCKER_INFLUXDB_INIT_BUCKET: parking
+      # Duree de conservation limitee des donnees (loi 09-08, BNF-14)
+      DOCKER_INFLUXDB_INIT_RETENTION: 30d
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${INFLUXDB_TOKEN:?voir .env}
+    volumes:
+      - influxdb-data:/var/lib/influxdb2
+      - influxdb-config:/etc/influxdb2
+    networks: [backend]
+
+  nodered:
+    build: ./nodered
+    image: smartparking/node-red:1.0
+    container_name: sp-nodered
+    restart: unless-stopped
+    depends_on: [mosquitto, influxdb]
+    environment:
+      TZ: Africa/Casablanca
+      MQTT_USER: nodered
+      MQTT_PASSWORD: ${MQTT_NODERED_PASSWORD:?voir .env}
+      INFLUXDB_TOKEN: ${INFLUXDB_TOKEN:?voir .env}
+      NODERED_ADMIN_USER: ${NODERED_ADMIN_USER:?voir .env}
+      NODERED_ADMIN_PASSWORD: ${NODERED_ADMIN_PASSWORD:?voir .env}
+      GESTIONNAIRE_USER: ${GESTIONNAIRE_USER:?voir .env}
+      GESTIONNAIRE_PASSWORD: ${GESTIONNAIRE_PASSWORD:?voir .env}
+      NB_PLACES: ${NB_PLACES:-4}
+      CAPTEUR_MUET_S: ${CAPTEUR_MUET_S:-150}
+    ports:
+      - "${BIND_ADDRESS:-0.0.0.0}:1880:1880"
+    volumes:
+      - ./nodered/data:/data
+      - ./certs:/certs:ro
+    networks: [backend]
+
+  grafana:
+    image: grafana/grafana-oss:11.3.0
+    container_name: sp-grafana
+    restart: unless-stopped
+    depends_on: [influxdb]
+    environment:
+      GF_SERVER_PROTOCOL: https
+      GF_SERVER_CERT_FILE: /certs/server.crt
+      GF_SERVER_CERT_KEY: /certs/server.key
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:?voir .env}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?voir .env}
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 1s
+      INFLUXDB_TOKEN: ${INFLUXDB_TOKEN:?voir .env}
+    ports:
+      - "${BIND_ADDRESS:-0.0.0.0}:3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ./certs:/certs:ro
+    networks: [backend]
+
+networks:
+  backend:
+    name: smartparking-backend
+
+volumes:
+  mosquitto-data:
+  influxdb-data:
+  influxdb-config:
+  grafana-data:

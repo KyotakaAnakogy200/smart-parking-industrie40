@@ -1,0 +1,5 @@
+# Simulateur d'objets et tests automatiques de la passerelle (Python 3.10+)
+paho-mqtt>=2.1,<3
+pytest>=8
+# Demonstration OPC UA (automate simule + passerelle OPC UA -> MQTT)
+asyncua>=1.1,<2

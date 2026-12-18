@@ -1,0 +1,1142 @@
+[
+    {
+        "id": "sp-tab-logique",
+        "type": "tab",
+        "label": "Logique métier du parking",
+        "disabled": false,
+        "info": "Places, badges, journal des accès et alertes. Exigences BF-01 à BF-11 du cahier des charges."
+    },
+    {
+        "id": "sp-tab-api",
+        "type": "tab",
+        "label": "API, page publique et administration",
+        "disabled": false,
+        "info": "API REST protégée (compte du gestionnaire), page publique en temps réel, page d'administration."
+    },
+    {
+        "id": "sp-tls",
+        "type": "tls-config",
+        "name": "CA Smart Parking",
+        "cert": "",
+        "key": "",
+        "ca": "/certs/ca.crt",
+        "certname": "",
+        "keyname": "",
+        "caname": "",
+        "servername": "mosquitto",
+        "verifyservercert": true,
+        "alpnprotocol": ""
+    },
+    {
+        "id": "sp-mqtt-broker",
+        "type": "mqtt-broker",
+        "name": "Mosquitto (TLS 8883)",
+        "broker": "mosquitto",
+        "port": "8883",
+        "tls": "sp-tls",
+        "clientid": "nodered-passerelle",
+        "autoConnect": true,
+        "usetls": true,
+        "protocolVersion": "4",
+        "keepalive": "30",
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthRetain": "false",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closeRetain": "false",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "",
+        "willQos": "0",
+        "willRetain": "false",
+        "willPayload": "",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    },
+    {
+        "id": "sp-influxdb",
+        "type": "influxdb",
+        "hostname": "influxdb",
+        "port": "8086",
+        "protocol": "http",
+        "database": "parking",
+        "name": "InfluxDB parking",
+        "usetls": false,
+        "tls": "",
+        "influxdbVersion": "2.0",
+        "url": "http://influxdb:8086",
+        "timeout": "10",
+        "rejectUnauthorized": true
+    },
+    {
+        "id": "sp-sqlite",
+        "type": "sqlitedb",
+        "db": "/data/parking.db",
+        "mode": "RWC"
+    },
+    {
+        "id": "sp-ws-parking",
+        "type": "websocket-listener",
+        "path": "/ws/parking",
+        "wholemsg": "false"
+    },
+    {
+        "id": "sp-c-init",
+        "type": "comment",
+        "z": "sp-tab-logique",
+        "name": "Base SQLite : schéma au démarrage, purge quotidienne (30 jours, loi 09-08)",
+        "info": "",
+        "x": 260,
+        "y": 40,
+        "wires": []
+    },
+    {
+        "id": "sp-inj-init",
+        "type": "inject",
+        "z": "sp-tab-logique",
+        "name": "Créer les tables",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "1",
+        "topic": "CREATE TABLE IF NOT EXISTS badges (uid TEXT PRIMARY KEY, titulaire TEXT NOT NULL, actif INTEGER NOT NULL DEFAULT 1, cree_le TEXT NOT NULL DEFAULT (datetime('now')));\nCREATE TABLE IF NOT EXISTS journal (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, uid TEXT, titulaire TEXT, decision TEXT NOT NULL, motif TEXT NOT NULL, source TEXT NOT NULL, operateur TEXT);\nCREATE TABLE IF NOT EXISTS alertes (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, type TEXT NOT NULL, objet TEXT NOT NULL, detail TEXT);",
+        "payload": "",
+        "payloadType": "str",
+        "x": 140,
+        "y": 80,
+        "wires": [
+            [
+                "sp-sql-batch"
+            ]
+        ]
+    },
+    {
+        "id": "sp-inj-purge",
+        "type": "inject",
+        "z": "sp-tab-logique",
+        "name": "Purge > 30 jours",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "86400",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "30",
+        "topic": "DELETE FROM journal WHERE ts < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days');\nDELETE FROM alertes WHERE ts < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days');",
+        "payload": "",
+        "payloadType": "str",
+        "x": 140,
+        "y": 120,
+        "wires": [
+            [
+                "sp-sql-batch"
+            ]
+        ]
+    },
+    {
+        "id": "sp-sql-batch",
+        "type": "sqlite",
+        "z": "sp-tab-logique",
+        "mydb": "sp-sqlite",
+        "sqlquery": "batch",
+        "sql": "",
+        "name": "SQLite (script)",
+        "x": 400,
+        "y": 100,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "sp-c-places",
+        "type": "comment",
+        "z": "sp-tab-logique",
+        "name": "Places : état, places libres, afficheur, historique, page publique (BF-01 à BF-04)",
+        "info": "",
+        "x": 300,
+        "y": 180,
+        "wires": []
+    },
+    {
+        "id": "sp-mqtt-places",
+        "type": "mqtt in",
+        "z": "sp-tab-logique",
+        "name": "États des places",
+        "topic": "usine/+/tampon/+/etat",
+        "qos": "1",
+        "datatype": "utf8",
+        "broker": "sp-mqtt-broker",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 130,
+        "y": 220,
+        "wires": [
+            [
+                "sp-fn-places"
+            ]
+        ]
+    },
+    {
+        "id": "sp-fn-places",
+        "type": "function",
+        "z": "sp-tab-logique",
+        "name": "État des places et places libres",
+        "func": "// Topic : usine/<zone>/tampon/<id>/etat    Valeur : libre | occupe\nconst [, zone, , id] = msg.topic.split('/');\nconst etat = String(msg.payload).trim().toLowerCase();\nif (!/^[A-Za-z0-9_-]{1,16}$/.test(id) || !['libre', 'occupe'].includes(etat)) {\n    node.warn(`Message de place ignoré : ${msg.topic} = ${String(msg.payload).slice(0, 40)}`);\n    return null;\n}\nconst maintenant = Date.now();\nconst places = global.get('places') || {};\nconst precedent = places[id] ? places[id].etat : null;\nplaces[id] = { etat, vu: maintenant, muet: false };\nglobal.set('places', places);\nglobal.set('zone', zone);\nif (precedent === etat) {\n    return null;   // battement de coeur du noeud : l'état n'a pas changé\n}\nconst total = Number(env.get('NB_PLACES')) || 4;\nconst occupees = Object.values(places).filter(p => p.etat === 'occupe').length;\nconst libres = Math.max(total - occupees, 0);\nglobal.set('libres', libres);\nconst etats = {};\nfor (const [k, v] of Object.entries(places)) { etats[k] = v.etat; }\nconst afficheur = { topic: `usine/${zone}/afficheur/emplacements_libres`, payload: String(libres), qos: 1, retain: true };\nconst historique = { payload: [\n    { measurement: 'place', tags: { zone, place: id }, fields: { occupe: etat === 'occupe' ? 1 : 0 }, timestamp: new Date(maintenant) },\n    { measurement: 'occupation', tags: { zone },\n      fields: { libres, occupees, total, taux: Math.round(occupees * 1000 / total) / 10 }, timestamp: new Date(maintenant) }\n] };\nconst diffusion = { payload: JSON.stringify({ type: 'places', zone, total, libres, places: etats, ts: maintenant }) };\nreturn [afficheur, historique, diffusion];\n",
+        "outputs": 3,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 400,
+        "y": 220,
+        "wires": [
+            [
+                "sp-mqtt-out"
+            ],
+            [
+                "sp-influx"
+            ],
+            [
+                "sp-ws-out"
+            ]
+        ]
+    },
+    {
+        "id": "sp-mqtt-out",
+        "type": "mqtt out",
+        "z": "sp-tab-logique",
+        "name": "Publier (afficheur, barrière)",
+        "topic": "",
+        "qos": "",
+        "retain": "",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "sp-mqtt-broker",
+        "x": 740,
+        "y": 200,
+        "wires": []
+    },
+    {
+        "id": "sp-influx",
+        "type": "influxdb batch",
+        "z": "sp-tab-logique",
+        "influxdb": "sp-influxdb",
+        "precision": "",
+        "retentionPolicy": "",
+        "name": "Historique InfluxDB",
+        "database": "parking",
+        "precisionV18FluxV20": "ms",
+        "retentionPolicyV18Flux": "",
+        "org": "smartparking",
+        "bucket": "parking",
+        "x": 750,
+        "y": 300,
+        "wires": []
+    },
+    {
+        "id": "sp-ws-out",
+        "type": "websocket out",
+        "z": "sp-tab-logique",
+        "name": "Diffusion page publique",
+        "server": "sp-ws-parking",
+        "client": "",
+        "x": 760,
+        "y": 240,
+        "wires": []
+    },
+    {
+        "id": "sp-c-badges",
+        "type": "comment",
+        "z": "sp-tab-logique",
+        "name": "Contrôle d'accès : badge lu, décision, ordre à la barrière (BF-05, BF-06)",
+        "info": "",
+        "x": 290,
+        "y": 360,
+        "wires": []
+    },
+    {
+        "id": "sp-mqtt-badge",
+        "type": "mqtt in",
+        "z": "sp-tab-logique",
+        "name": "Badge lu",
+        "topic": "usine/+/porte/badge",
+        "qos": "1",
+        "datatype": "utf8",
+        "broker": "sp-mqtt-broker",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 110,
+        "y": 400,
+        "wires": [
+            [
+                "sp-fn-badge-lire"
+            ]
+        ]
+    },
+    {
+        "id": "sp-fn-badge-lire",
+        "type": "function",
+        "z": "sp-tab-logique",
+        "name": "Lire le badge",
+        "func": "let donnees = msg.payload;\nif (typeof donnees === 'string') {\n    try { donnees = JSON.parse(donnees); } catch (e) { donnees = { uid: donnees }; }\n}\nconst uid = String((donnees && donnees.uid) || '').toUpperCase().replace(/[^0-9A-F]/g, '');\nif (uid.length < 8 || uid.length > 20) {\n    node.warn('UID de badge invalide : ' + String(msg.payload).slice(0, 60));\n    return null;\n}\nmsg.uid = uid;\nmsg.zone = msg.topic.split('/')[1];\n// Requête paramétrée ($1 lié par SQLite) : aucune injection SQL possible depuis le badge\nmsg.topic = 'SELECT uid, titulaire, actif FROM badges WHERE uid = $1';\nmsg.payload = [uid];\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 290,
+        "y": 400,
+        "wires": [
+            [
+                "sp-sql-badge"
+            ]
+        ]
+    },
+    {
+        "id": "sp-sql-badge",
+        "type": "sqlite",
+        "z": "sp-tab-logique",
+        "mydb": "sp-sqlite",
+        "sqlquery": "msg.topic",
+        "sql": "",
+        "name": "Chercher le badge",
+        "x": 480,
+        "y": 400,
+        "wires": [
+            [
+                "sp-fn-decider"
+            ]
+        ]
+    },
+    {
+        "id": "sp-fn-decider",
+        "type": "function",
+        "z": "sp-tab-logique",
+        "name": "Décider l'ouverture",
+        "func": "const ligne = Array.isArray(msg.payload) ? msg.payload[0] : null;\nconst libres = global.get('libres');\nlet decision = 'autorise';\nlet motif = 'ok';\nif (!ligne) { decision = 'refuse'; motif = 'badge_inconnu'; }\nelse if (Number(ligne.actif) !== 1) { decision = 'refuse'; motif = 'badge_desactive'; }\nelse if (libres === 0) { decision = 'refuse'; motif = 'tampon_plein'; }\nconst commande = {\n    topic: `usine/${msg.zone}/porte/commande`,\n    payload: decision === 'autorise' ? 'ouvrir' : 'refuser:' + motif,\n    qos: 1, retain: false\n};\nconst journal = { evt: { uid: msg.uid, titulaire: ligne ? ligne.titulaire : null,\n                         decision, motif, source: 'badge', operateur: null } };\nreturn [commande, journal];\n",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 680,
+        "y": 400,
+        "wires": [
+            [
+                "sp-mqtt-out"
+            ],
+            [
+                "sp-fn-journal"
+            ]
+        ]
+    },
+    {
+        "id": "sp-c-journal",
+        "type": "comment",
+        "z": "sp-tab-logique",
+        "name": "Journal : 100 % des tentatives, SQLite (détail) + InfluxDB (sans nom, BF-07)",
+        "info": "",
+        "x": 300,
+        "y": 480,
+        "wires": []
+    },
+    {
+        "id": "sp-link-journal-in",
+        "type": "link in",
+        "z": "sp-tab-logique",
+        "name": "Journal",
+        "links": [
+            "sp-link-journal-out"
+        ],
+        "x": 125,
+        "y": 520,
+        "wires": [
+            [
+                "sp-fn-journal"
+            ]
+        ]
+    },
+    {
+        "id": "sp-fn-journal",
+        "type": "function",
+        "z": "sp-tab-logique",
+        "name": "Journaliser l'événement",
+        "func": "const e = msg.evt || {};\nconst ts = new Date();\nconst sql = {\n    topic: 'INSERT INTO journal (ts, uid, titulaire, decision, motif, source, operateur) ' +\n           'VALUES ($1, $2, $3, $4, $5, $6, $7)',\n    payload: [ts.toISOString(), e.uid || null, e.titulaire || null,\n              e.decision, e.motif, e.source, e.operateur || null]\n};\n// Minimisation (loi 09-08) : l'historique InfluxDB / Grafana ne contient pas le nom du titulaire\nconst point = { payload: [{ measurement: 'acces', tags: { decision: e.decision, motif: e.motif, source: e.source },\n                            fields: { uid: e.uid || '-', compte: 1 }, timestamp: ts }] };\nreturn [sql, point];\n",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 330,
+        "y": 520,
+        "wires": [
+            [
+                "sp-sql-journal"
+            ],
+            [
+                "sp-influx"
+            ]
+        ]
+    },
+    {
+        "id": "sp-sql-journal",
+        "type": "sqlite",
+        "z": "sp-tab-logique",
+        "mydb": "sp-sqlite",
+        "sqlquery": "msg.topic",
+        "sql": "",
+        "name": "Écrire le journal",
+        "x": 560,
+        "y": 520,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "sp-c-alertes",
+        "type": "comment",
+        "z": "sp-tab-logique",
+        "name": "Alertes : objet hors ligne (LWT), capteur muet (BF-11)",
+        "info": "",
+        "x": 230,
+        "y": 600,
+        "wires": []
+    },
+    {
+        "id": "sp-mqtt-statut",
+        "type": "mqtt in",
+        "z": "sp-tab-logique",
+        "name": "Statut des objets",
+        "topic": "usine/+/objet/+/statut",
+        "qos": "1",
+        "datatype": "utf8",
+        "broker": "sp-mqtt-broker",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 130,
+        "y": 640,
+        "wires": [
+            [
+                "sp-fn-statut"
+            ]
+        ]
+    },
+    {
+        "id": "sp-fn-statut",
+        "type": "function",
+        "z": "sp-tab-logique",
+        "name": "Suivre les objets",
+        "func": "const [, zone, , objet] = msg.topic.split('/');\nconst statut = String(msg.payload).trim();\nconst objets = global.get('objets') || {};\nconst precedent = objets[objet] ? objets[objet].statut : null;\nobjets[objet] = { statut, ts: new Date().toISOString() };\nglobal.set('objets', objets);\nif (statut === 'hors_ligne' && precedent !== 'hors_ligne') {\n    return { alerte: { type: 'objet_hors_ligne', objet, detail: 'Connexion perdue (message de dernière volonté MQTT)' } };\n}\nif (statut === 'en_ligne' && precedent === 'hors_ligne') {\n    return { alerte: { type: 'objet_reconnecte', objet, detail: 'Objet de nouveau connecté' } };\n}\nreturn null;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 340,
+        "y": 640,
+        "wires": [
+            [
+                "sp-fn-alerte"
+            ]
+        ]
+    },
+    {
+        "id": "sp-inj-watchdog",
+        "type": "inject",
+        "z": "sp-tab-logique",
+        "name": "Toutes les 15 s",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "15",
+        "crontab": "",
+        "once": false,
+        "onceDelay": "",
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 130,
+        "y": 700,
+        "wires": [
+            [
+                "sp-fn-watchdog"
+            ]
+        ]
+    },
+    {
+        "id": "sp-fn-watchdog",
+        "type": "function",
+        "z": "sp-tab-logique",
+        "name": "Détecter les capteurs muets",
+        "func": "const seuil = (Number(env.get('CAPTEUR_MUET_S')) || 150) * 1000;\nconst places = global.get('places') || {};\nconst maintenant = Date.now();\nconst alertes = [];\nfor (const [id, p] of Object.entries(places)) {\n    if (!p.muet && maintenant - p.vu > seuil) {\n        p.muet = true;\n        alertes.push({ alerte: { type: 'capteur_muet', objet: 'emplacement ' + id,\n                                 detail: `Aucune mesure depuis plus de ${seuil / 1000} s` } });\n    }\n}\nglobal.set('places', places);\nreturn [alertes];\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 350,
+        "y": 700,
+        "wires": [
+            [
+                "sp-fn-alerte"
+            ]
+        ]
+    },
+    {
+        "id": "sp-fn-alerte",
+        "type": "function",
+        "z": "sp-tab-logique",
+        "name": "Enregistrer l'alerte",
+        "func": "const a = msg.alerte;\nconst ts = new Date();\nnode.warn(`ALERTE ${a.type} : ${a.objet} - ${a.detail}`);\nconst sql = {\n    topic: 'INSERT INTO alertes (ts, type, objet, detail) VALUES ($1, $2, $3, $4)',\n    payload: [ts.toISOString(), a.type, a.objet, a.detail]\n};\nconst point = { payload: [{ measurement: 'alerte', tags: { type: a.type },\n                            fields: { objet: a.objet, detail: a.detail }, timestamp: ts }] };\nreturn [sql, point];\n",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 580,
+        "y": 660,
+        "wires": [
+            [
+                "sp-sql-alerte"
+            ],
+            [
+                "sp-influx"
+            ]
+        ]
+    },
+    {
+        "id": "sp-sql-alerte",
+        "type": "sqlite",
+        "z": "sp-tab-logique",
+        "mydb": "sp-sqlite",
+        "sqlquery": "msg.topic",
+        "sql": "",
+        "name": "Écrire l'alerte",
+        "x": 800,
+        "y": 640,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "sp-catch-logique",
+        "type": "catch",
+        "z": "sp-tab-logique",
+        "name": "Erreurs",
+        "scope": null,
+        "uncaught": false,
+        "x": 110,
+        "y": 780,
+        "wires": [
+            [
+                "sp-debug-erreurs"
+            ]
+        ]
+    },
+    {
+        "id": "sp-debug-erreurs",
+        "type": "debug",
+        "z": "sp-tab-logique",
+        "name": "Erreurs de la logique",
+        "active": true,
+        "tosidebar": true,
+        "console": true,
+        "tostatus": false,
+        "complete": "error",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 320,
+        "y": 780,
+        "wires": []
+    },
+    {
+        "id": "sp-c-ws",
+        "type": "comment",
+        "z": "sp-tab-api",
+        "name": "Page publique : état initial demandé à l'ouverture du WebSocket (aucune donnée personnelle)",
+        "info": "",
+        "x": 330,
+        "y": 40,
+        "wires": []
+    },
+    {
+        "id": "sp-ws-in",
+        "type": "websocket in",
+        "z": "sp-tab-api",
+        "name": "Demande d'état",
+        "server": "sp-ws-parking",
+        "client": "",
+        "x": 120,
+        "y": 80,
+        "wires": [
+            [
+                "sp-fn-ws-etat"
+            ]
+        ]
+    },
+    {
+        "id": "sp-fn-ws-etat",
+        "type": "function",
+        "z": "sp-tab-api",
+        "name": "État courant (public)",
+        "func": "const places = global.get('places') || {};\nconst total = Number(env.get('NB_PLACES')) || 4;\nconst etats = {};\nfor (const [k, v] of Object.entries(places)) { etats[k] = v.etat; }\nconst occupees = Object.values(etats).filter(e => e === 'occupe').length;\nmsg.payload = JSON.stringify({ type: 'places', zone: global.get('zone') || 'atelierA', total,\n                               libres: Math.max(total - occupees, 0), places: etats, ts: Date.now() });\nreturn msg;   // msg._session conservé : réponse au seul client demandeur\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 330,
+        "y": 80,
+        "wires": [
+            [
+                "sp-ws-out-api"
+            ]
+        ]
+    },
+    {
+        "id": "sp-ws-out-api",
+        "type": "websocket out",
+        "z": "sp-tab-api",
+        "name": "Réponse WebSocket",
+        "server": "sp-ws-parking",
+        "client": "",
+        "x": 550,
+        "y": 80,
+        "wires": []
+    },
+    {
+        "id": "sp-c-api",
+        "type": "comment",
+        "z": "sp-tab-api",
+        "name": "API REST (HTTPS, compte gestionnaire) - BF-04, BF-08, BF-09, BF-10, BF-12",
+        "info": "",
+        "x": 300,
+        "y": 140,
+        "wires": []
+    },
+    {
+        "id": "sp-http-etat",
+        "type": "http in",
+        "z": "sp-tab-api",
+        "name": "GET /api/etat",
+        "url": "/api/etat",
+        "method": "get",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 130,
+        "y": 180,
+        "wires": [
+            [
+                "sp-fn-api-etat"
+            ]
+        ]
+    },
+    {
+        "id": "sp-fn-api-etat",
+        "type": "function",
+        "z": "sp-tab-api",
+        "name": "État détaillé",
+        "func": "const places = global.get('places') || {};\nconst total = Number(env.get('NB_PLACES')) || 4;\nconst etats = {};\nfor (const [k, v] of Object.entries(places)) {\n    etats[k] = { etat: v.etat, vu: new Date(v.vu).toISOString(), muet: !!v.muet };\n}\nconst occupees = Object.values(places).filter(p => p.etat === 'occupe').length;\nmsg.payload = { total, libres: Math.max(total - occupees, 0), places: etats, objets: global.get('objets') || {} };\nmsg.statusCode = 200;\nmsg.headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 360,
+        "y": 180,
+        "wires": [
+            [
+                "sp-http-resp"
+            ]
+        ]
+    },
+    {
+        "id": "sp-http-badges-get",
+        "type": "http in",
+        "z": "sp-tab-api",
+        "name": "GET /api/badges",
+        "url": "/api/badges",
+        "method": "get",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 140,
+        "y": 240,
+        "wires": [
+            [
+                "sp-fn-q-badges"
+            ]
+        ]
+    },
+    {
+        "id": "sp-fn-q-badges",
+        "type": "function",
+        "z": "sp-tab-api",
+        "name": "Lister les badges",
+        "func": "msg.topic = 'SELECT uid, titulaire, actif, cree_le FROM badges ORDER BY titulaire, uid';\nmsg.payload = [];\nmsg.apiKind = 'rows';\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 360,
+        "y": 240,
+        "wires": [
+            [
+                "sp-sql-api"
+            ]
+        ]
+    },
+    {
+        "id": "sp-http-journal",
+        "type": "http in",
+        "z": "sp-tab-api",
+        "name": "GET /api/journal",
+        "url": "/api/journal",
+        "method": "get",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 140,
+        "y": 280,
+        "wires": [
+            [
+                "sp-fn-q-journal"
+            ]
+        ]
+    },
+    {
+        "id": "sp-fn-q-journal",
+        "type": "function",
+        "z": "sp-tab-api",
+        "name": "Lire le journal",
+        "func": "msg.topic = 'SELECT id, ts, uid, titulaire, decision, motif, source, operateur FROM journal ORDER BY id DESC LIMIT 50';\nmsg.payload = [];\nmsg.apiKind = 'rows';\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 360,
+        "y": 280,
+        "wires": [
+            [
+                "sp-sql-api"
+            ]
+        ]
+    },
+    {
+        "id": "sp-http-alertes",
+        "type": "http in",
+        "z": "sp-tab-api",
+        "name": "GET /api/alertes",
+        "url": "/api/alertes",
+        "method": "get",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 140,
+        "y": 320,
+        "wires": [
+            [
+                "sp-fn-q-alertes"
+            ]
+        ]
+    },
+    {
+        "id": "sp-fn-q-alertes",
+        "type": "function",
+        "z": "sp-tab-api",
+        "name": "Lire les alertes",
+        "func": "msg.topic = 'SELECT id, ts, type, objet, detail FROM alertes ORDER BY id DESC LIMIT 50';\nmsg.payload = [];\nmsg.apiKind = 'rows';\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 360,
+        "y": 320,
+        "wires": [
+            [
+                "sp-sql-api"
+            ]
+        ]
+    },
+    {
+        "id": "sp-http-badges-post",
+        "type": "http in",
+        "z": "sp-tab-api",
+        "name": "POST /api/badges",
+        "url": "/api/badges",
+        "method": "post",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 140,
+        "y": 380,
+        "wires": [
+            [
+                "sp-fn-badge-ajout"
+            ]
+        ]
+    },
+    {
+        "id": "sp-fn-badge-ajout",
+        "type": "function",
+        "z": "sp-tab-api",
+        "name": "Ajouter un badge",
+        "func": "const json = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };\nif ((msg.req.headers['x-requested-with'] || '') !== 'smartparking') {\n    msg.statusCode = 403; msg.headers = json; msg.payload = { ok: false, erreur: 'en-tête X-Requested-With manquant' };\n    return [null, msg];\n}\nconst b = (msg.payload && typeof msg.payload === 'object') ? msg.payload : {};\nconst uid = String(b.uid || '').toUpperCase().replace(/[^0-9A-F]/g, '');\nconst titulaire = String(b.titulaire || '').trim();\nif (uid.length < 8 || uid.length > 20 || titulaire.length < 2 || titulaire.length > 60) {\n    msg.statusCode = 400; msg.headers = json;\n    msg.payload = { ok: false, erreur: 'uid : 8 à 20 caractères hexadécimaux ; titulaire : 2 à 60 caractères' };\n    return [null, msg];\n}\nmsg.uid = uid;\nmsg.apiKind = 'created';\nmsg.topic = 'INSERT INTO badges (uid, titulaire, actif) VALUES ($1, $2, 1) ' +\n            'ON CONFLICT(uid) DO UPDATE SET titulaire = excluded.titulaire, actif = 1';\nmsg.payload = [uid, titulaire];\nreturn [msg, null];\n",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 360,
+        "y": 380,
+        "wires": [
+            [
+                "sp-sql-api"
+            ],
+            [
+                "sp-http-resp"
+            ]
+        ]
+    },
+    {
+        "id": "sp-http-badges-action",
+        "type": "http in",
+        "z": "sp-tab-api",
+        "name": "POST /api/badges/:uid/:action",
+        "url": "/api/badges/:uid/:action",
+        "method": "post",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 170,
+        "y": 440,
+        "wires": [
+            [
+                "sp-fn-badge-etat"
+            ]
+        ]
+    },
+    {
+        "id": "sp-fn-badge-etat",
+        "type": "function",
+        "z": "sp-tab-api",
+        "name": "Activer / désactiver",
+        "func": "const json = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };\nif ((msg.req.headers['x-requested-with'] || '') !== 'smartparking') {\n    msg.statusCode = 403; msg.headers = json; msg.payload = { ok: false, erreur: 'en-tête X-Requested-With manquant' };\n    return [null, msg];\n}\nconst uid = String(msg.req.params.uid || '').toUpperCase();\nconst action = msg.req.params.action;\nif (!/^[0-9A-F]{8,20}$/.test(uid) || !['activer', 'desactiver'].includes(action)) {\n    msg.statusCode = 400; msg.headers = json; msg.payload = { ok: false, erreur: 'requête invalide' };\n    return [null, msg];\n}\nmsg.apiKind = 'ok';\nmsg.topic = 'UPDATE badges SET actif = $1 WHERE uid = $2';\nmsg.payload = [action === 'activer' ? 1 : 0, uid];\nreturn [msg, null];\n",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 400,
+        "y": 440,
+        "wires": [
+            [
+                "sp-sql-api"
+            ],
+            [
+                "sp-http-resp"
+            ]
+        ]
+    },
+    {
+        "id": "sp-http-badges-delete",
+        "type": "http in",
+        "z": "sp-tab-api",
+        "name": "DELETE /api/badges/:uid",
+        "url": "/api/badges/:uid",
+        "method": "delete",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 150,
+        "y": 500,
+        "wires": [
+            [
+                "sp-fn-badge-suppr"
+            ]
+        ]
+    },
+    {
+        "id": "sp-fn-badge-suppr",
+        "type": "function",
+        "z": "sp-tab-api",
+        "name": "Supprimer un badge",
+        "func": "const json = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };\nif ((msg.req.headers['x-requested-with'] || '') !== 'smartparking') {\n    msg.statusCode = 403; msg.headers = json; msg.payload = { ok: false, erreur: 'en-tête X-Requested-With manquant' };\n    return [null, msg];\n}\nconst uid = String(msg.req.params.uid || '').toUpperCase();\nif (!/^[0-9A-F]{8,20}$/.test(uid)) {\n    msg.statusCode = 400; msg.headers = json; msg.payload = { ok: false, erreur: 'uid invalide' };\n    return [null, msg];\n}\nmsg.apiKind = 'ok';\nmsg.topic = 'DELETE FROM badges WHERE uid = $1';\nmsg.payload = [uid];\nreturn [msg, null];\n",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 380,
+        "y": 500,
+        "wires": [
+            [
+                "sp-sql-api"
+            ],
+            [
+                "sp-http-resp"
+            ]
+        ]
+    },
+    {
+        "id": "sp-sql-api",
+        "type": "sqlite",
+        "z": "sp-tab-api",
+        "mydb": "sp-sqlite",
+        "sqlquery": "msg.topic",
+        "sql": "",
+        "name": "Base SQLite",
+        "x": 640,
+        "y": 320,
+        "wires": [
+            [
+                "sp-fn-api-reponse"
+            ]
+        ]
+    },
+    {
+        "id": "sp-fn-api-reponse",
+        "type": "function",
+        "z": "sp-tab-api",
+        "name": "Mettre en forme la réponse",
+        "func": "msg.headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };\nif (msg.apiKind === 'rows') {\n    msg.statusCode = 200;\n} else if (msg.apiKind === 'created') {\n    msg.statusCode = 201;\n    msg.payload = { ok: true, uid: msg.uid };\n} else {\n    msg.statusCode = 200;\n    msg.payload = { ok: true };\n}\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 850,
+        "y": 320,
+        "wires": [
+            [
+                "sp-http-resp"
+            ]
+        ]
+    },
+    {
+        "id": "sp-http-ouvrir",
+        "type": "http in",
+        "z": "sp-tab-api",
+        "name": "POST /api/porte/ouvrir",
+        "url": "/api/porte/ouvrir",
+        "method": "post",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 150,
+        "y": 580,
+        "wires": [
+            [
+                "sp-fn-ouvrir"
+            ]
+        ]
+    },
+    {
+        "id": "sp-fn-ouvrir",
+        "type": "function",
+        "z": "sp-tab-api",
+        "name": "Ouverture à distance (tracée)",
+        "func": "const json = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };\nif ((msg.req.headers['x-requested-with'] || '') !== 'smartparking') {\n    msg.statusCode = 403; msg.headers = json; msg.payload = { ok: false, erreur: 'en-tête X-Requested-With manquant' };\n    return [null, null, msg];\n}\nlet operateur = 'inconnu';\nconst auth = msg.req.headers.authorization || '';\nif (auth.startsWith('Basic ')) {\n    operateur = Buffer.from(auth.slice(6), 'base64').toString('utf8').split(':')[0];\n}\nconst zone = global.get('zone') || 'atelierA';\nconst commande = { topic: `usine/${zone}/porte/commande`, payload: 'ouvrir', qos: 1, retain: false };\nconst journal = { evt: { uid: null, titulaire: null, decision: 'autorise', motif: 'ouverture_distance',\n                         source: 'distance', operateur } };\nmsg.statusCode = 200;\nmsg.headers = json;\nmsg.payload = { ok: true, operateur };\nreturn [commande, journal, msg];\n",
+        "outputs": 3,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 400,
+        "y": 580,
+        "wires": [
+            [
+                "sp-mqtt-out-api"
+            ],
+            [
+                "sp-link-journal-out"
+            ],
+            [
+                "sp-http-resp"
+            ]
+        ]
+    },
+    {
+        "id": "sp-mqtt-out-api",
+        "type": "mqtt out",
+        "z": "sp-tab-api",
+        "name": "Ordre à la barrière",
+        "topic": "",
+        "qos": "",
+        "retain": "",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "sp-mqtt-broker",
+        "x": 660,
+        "y": 560,
+        "wires": []
+    },
+    {
+        "id": "sp-link-journal-out",
+        "type": "link out",
+        "z": "sp-tab-api",
+        "name": "vers Journal",
+        "mode": "link",
+        "links": [
+            "sp-link-journal-in"
+        ],
+        "x": 615,
+        "y": 600,
+        "wires": []
+    },
+    {
+        "id": "sp-http-admin",
+        "type": "http in",
+        "z": "sp-tab-api",
+        "name": "GET /admin",
+        "url": "/admin",
+        "method": "get",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 120,
+        "y": 660,
+        "wires": [
+            [
+                "sp-tpl-admin"
+            ]
+        ]
+    },
+    {
+        "id": "sp-tpl-admin",
+        "type": "template",
+        "z": "sp-tab-api",
+        "name": "Page d'administration",
+        "field": "payload",
+        "fieldType": "msg",
+        "format": "html",
+        "syntax": "plain",
+        "template": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Supervision - Atelier A</title>\n<style>\n  :root { --vert: #2e7d32; --rouge: #c62828; --gris: #757575; --bleu: #1f3864; --fond: #f4f6f9; }\n  * { box-sizing: border-box; }\n  body { margin: 0; font-family: \"Segoe UI\", Roboto, Arial, sans-serif; background: var(--fond); color: #222; }\n  header { background: var(--bleu); color: #fff; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }\n  header h1 { margin: 0; font-size: 1.25rem; }\n  main { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }\n  section { background: #fff; border-radius: 6px; padding: 14px 16px; box-shadow: 0 1px 2px rgba(0,0,0,.08); }\n  h2 { margin: 0 0 10px; font-size: 1.05rem; color: var(--bleu); }\n  .places { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }\n  .place { width: 88px; height: 64px; border-radius: 6px; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 600; }\n  .libre { background: var(--vert); } .occupe { background: var(--rouge); } .inconnu, .muet { background: var(--gris); }\n  .compteur { font-size: 1.6rem; font-weight: 700; margin-left: 12px; }\n  table { width: 100%; border-collapse: collapse; font-size: .9rem; }\n  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e3e6eb; }\n  th { color: var(--bleu); }\n  button { border: 0; border-radius: 4px; padding: 7px 12px; cursor: pointer; background: var(--bleu); color: #fff; }\n  button.secondaire { background: #e3e6eb; color: #222; } button.danger { background: var(--rouge); }\n  form { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }\n  input { padding: 7px 9px; border: 1px solid #c5cbd3; border-radius: 4px; }\n  .ok { color: var(--vert); } .ko { color: var(--rouge); }\n  #message { min-height: 1.2em; }\n</style>\n</head>\n<body>\n<header>\n  <h1>Atelier A - supervision et habilitations</h1>\n  <span id=\"maj\">Connexion...</span>\n</header>\n<main>\n  <section>\n    <h2>Stock tampon en temps réel</h2>\n    <div class=\"places\" id=\"places\"></div>\n    <p><button id=\"ouvrir\">Ouvrir la porte de la cellule à distance</button> <span id=\"message\"></span></p>\n  </section>\n  <section>\n    <h2>Habilitations à la cellule (badges)</h2>\n    <form id=\"ajout\">\n      <input id=\"uid\" placeholder=\"UID du badge (hexadécimal)\" maxlength=\"20\" required>\n      <input id=\"titulaire\" placeholder=\"Titulaire\" maxlength=\"60\" required>\n      <button type=\"submit\">Ajouter</button>\n    </form>\n    <table><thead><tr><th>UID</th><th>Titulaire</th><th>État</th><th>Créé le</th><th></th></tr></thead><tbody id=\"badges\"></tbody></table>\n  </section>\n  <section>\n    <h2>Journal des accès (50 derniers)</h2>\n    <table><thead><tr><th>Date</th><th>Badge</th><th>Titulaire</th><th>Décision</th><th>Motif</th><th>Source</th><th>Opérateur</th></tr></thead><tbody id=\"journal\"></tbody></table>\n  </section>\n  <section>\n    <h2>Objets connectés et alertes</h2>\n    <table><thead><tr><th>Objet</th><th>Statut</th><th>Depuis</th></tr></thead><tbody id=\"objets\"></tbody></table>\n    <br>\n    <table><thead><tr><th>Date</th><th>Type</th><th>Objet</th><th>Détail</th></tr></thead><tbody id=\"alertes\"></tbody></table>\n  </section>\n</main>\n<script>\nconst $ = (s) => document.querySelector(s);\nconst ENTETES = { 'Content-Type': 'application/json', 'X-Requested-With': 'smartparking' };\n\nasync function api(chemin, options) {\n  const r = await fetch(chemin, Object.assign({ credentials: 'same-origin', headers: ENTETES }, options || {}));\n  const corps = await r.json().catch(() => ({}));\n  if (!r.ok) { throw new Error(corps.erreur || ('HTTP ' + r.status)); }\n  return corps;\n}\nfunction date(iso) { return iso ? new Date(iso).toLocaleString('fr-FR') : ''; }\nfunction ligne(tbody, valeurs) {\n  const tr = document.createElement('tr');\n  for (const v of valeurs) {\n    const td = document.createElement('td');\n    if (v instanceof Node) { td.appendChild(v); } else { td.textContent = v == null ? '' : String(v); }\n    tr.appendChild(td);\n  }\n  tbody.appendChild(tr);\n}\nfunction bouton(texte, classe, action) {\n  const b = document.createElement('button');\n  b.textContent = texte; b.className = classe; b.addEventListener('click', action);\n  return b;\n}\nfunction message(texte, ok) { const m = $('#message'); m.textContent = texte; m.className = ok ? 'ok' : 'ko'; }\n\nasync function etat() {\n  const e = await api('/api/etat');\n  const zone = $('#places'); zone.textContent = '';\n  const ids = Object.keys(e.places).sort();\n  for (const id of ids) {\n    const p = e.places[id];\n    const d = document.createElement('div');\n    d.className = 'place ' + (p.muet ? 'muet' : p.etat);\n    const t = document.createElement('span'); t.textContent = id;\n    const s = document.createElement('small'); s.textContent = p.muet ? 'muet' : p.etat;\n    d.append(t, s); zone.appendChild(d);\n  }\n  const c = document.createElement('span'); c.className = 'compteur';\n  c.textContent = e.libres + ' / ' + e.total + ' libres'; zone.appendChild(c);\n  const tb = $('#objets'); tb.textContent = '';\n  for (const [nom, o] of Object.entries(e.objets)) { ligne(tb, [nom, o.statut, date(o.ts)]); }\n}\nasync function badges() {\n  const liste = await api('/api/badges');\n  const tb = $('#badges'); tb.textContent = '';\n  for (const b of liste) {\n    const actions = document.createElement('span');\n    actions.append(\n      bouton(b.actif ? 'Désactiver' : 'Activer', 'secondaire', () => changer(b.uid, b.actif ? 'desactiver' : 'activer')),\n      document.createTextNode(' '),\n      bouton('Supprimer', 'danger', () => supprimer(b.uid)));\n    ligne(tb, [b.uid, b.titulaire, b.actif ? 'actif' : 'désactivé', b.cree_le, actions]);\n  }\n}\nasync function journal() {\n  const liste = await api('/api/journal');\n  const tb = $('#journal'); tb.textContent = '';\n  for (const j of liste) { ligne(tb, [date(j.ts), j.uid, j.titulaire, j.decision, j.motif, j.source, j.operateur]); }\n}\nasync function alertes() {\n  const liste = await api('/api/alertes');\n  const tb = $('#alertes'); tb.textContent = '';\n  for (const a of liste) { ligne(tb, [date(a.ts), a.type, a.objet, a.detail]); }\n}\nasync function changer(uid, action) {\n  try { await api('/api/badges/' + encodeURIComponent(uid) + '/' + action, { method: 'POST' }); await badges(); }\n  catch (e) { message(e.message, false); }\n}\nasync function supprimer(uid) {\n  if (!confirm('Supprimer définitivement le badge ' + uid + ' ?')) { return; }\n  try { await api('/api/badges/' + encodeURIComponent(uid), { method: 'DELETE' }); await badges(); }\n  catch (e) { message(e.message, false); }\n}\n$('#ajout').addEventListener('submit', async (ev) => {\n  ev.preventDefault();\n  try {\n    await api('/api/badges', { method: 'POST', body: JSON.stringify({ uid: $('#uid').value, titulaire: $('#titulaire').value }) });\n    $('#uid').value = ''; $('#titulaire').value = ''; message('Badge enregistré.', true); await badges();\n  } catch (e) { message(e.message, false); }\n});\n$('#ouvrir').addEventListener('click', async () => {\n  try { const r = await api('/api/porte/ouvrir', { method: 'POST', body: '{}' }); message('Ordre envoyé (tracé au nom de ' + r.operateur + ').', true); }\n  catch (e) { message(e.message, false); }\n});\nasync function rafraichir() {\n  try { await Promise.all([etat(), journal(), alertes()]); $('#maj').textContent = 'Mis à jour : ' + new Date().toLocaleTimeString('fr-FR'); }\n  catch (e) { $('#maj').textContent = 'Erreur : ' + e.message; }\n}\nbadges(); rafraichir(); setInterval(rafraichir, 2000);\n</script>\n</body>\n</html>\n",
+        "output": "str",
+        "x": 320,
+        "y": 660,
+        "wires": [
+            [
+                "sp-fn-html"
+            ]
+        ]
+    },
+    {
+        "id": "sp-fn-html",
+        "type": "function",
+        "z": "sp-tab-api",
+        "name": "En-têtes de sécurité HTML",
+        "func": "msg.statusCode = 200;\nmsg.headers = {\n    'Content-Type': 'text/html; charset=utf-8',\n    'Cache-Control': 'no-store',\n    'X-Frame-Options': 'DENY',\n    'X-Content-Type-Options': 'nosniff',\n    'Content-Security-Policy': \"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'\"\n};\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 540,
+        "y": 660,
+        "wires": [
+            [
+                "sp-http-resp"
+            ]
+        ]
+    },
+    {
+        "id": "sp-http-resp",
+        "type": "http response",
+        "z": "sp-tab-api",
+        "name": "Réponse HTTP",
+        "statusCode": "",
+        "headers": {},
+        "x": 1060,
+        "y": 380,
+        "wires": []
+    },
+    {
+        "id": "sp-catch-api",
+        "type": "catch",
+        "z": "sp-tab-api",
+        "name": "Erreurs API",
+        "scope": null,
+        "uncaught": false,
+        "x": 120,
+        "y": 740,
+        "wires": [
+            [
+                "sp-fn-erreur"
+            ]
+        ]
+    },
+    {
+        "id": "sp-fn-erreur",
+        "type": "function",
+        "z": "sp-tab-api",
+        "name": "Réponse 500",
+        "func": "node.warn('Erreur API : ' + (msg.error && msg.error.message));\nif (!msg.res) { return null; }\nmsg.statusCode = 500;\nmsg.headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };\nmsg.payload = { ok: false, erreur: 'erreur interne' };\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 320,
+        "y": 740,
+        "wires": [
+            [
+                "sp-http-resp"
+            ]
+        ]
+    }
+]

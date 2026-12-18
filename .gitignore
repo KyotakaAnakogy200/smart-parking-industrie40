@@ -1,0 +1,37 @@
+# ---------- Secrets : jamais dans Git ----------
+.env
+*.key
+*.pem
+*.crt
+*.csr
+*.srl
+prototype/gateway/certs/
+prototype/gateway/mosquitto/config/passwd
+# Donnees d'execution de Node-RED (identifiants generes, base SQLite, contexte...)
+prototype/gateway/nodered/data/*
+!prototype/gateway/nodered/data/settings.js
+!prototype/gateway/nodered/data/flows.json
+!prototype/gateway/nodered/data/public/
+# Secrets du firmware ESP32
+prototype/firmware/**/secrets.h
+
+# ---------- Python ----------
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# ---------- PlatformIO / Arduino ----------
+.pio/
+.vscode/
+
+# ---------- Packet Tracer ----------
+*.pkt.bak
+
+# ---------- Systeme ----------
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# ---------- Demonstration OPC UA : cles et certificats generes ----------
+prototype/opcua/pki/
